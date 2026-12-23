@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOCKETTIME — Mechanic Estimate Guide</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #121210; color: #eae6dc; font-family: system-ui, -apple-system, sans-serif; }
+  </style>
+</head>
+<body class="min-h-screen bg-[#121210] text-[#eae6dc] pb-16">
+  <div id="app" class="max-w-5xl mx-auto px-4 sm:px-6 pt-6 space-y-6"></div>
+
+  <script>
+    const STORAGE_KEY = 'sockettime_saved_estimates_v1';
+
+    const QUICK_EXAMPLES = [
+      { year: '2018', make: 'Honda', model: 'Accord 1.5T', job: 'Spark Plugs' },
+      { year: '2004', make: 'Toyota', model: 'RAV4', job: 'CV Axle' },
+      { year: '2011', make: 'Toyota', model: 'Camry LE', job: 'Drive Belt Tensioner' },
+      { year: '2010', make: 'Honda', model: 'Civic', job: 'Front Brakes & Rotors' }
+    ];
+
+    const KNOWLEDGE_BASE = {
+      '2018-honda-accord 1.5t-spark plugs': {
+        id: '2018-honda-accord 1.5t-spark plugs',
+        year: '2018', make: 'Honda', model: 'Accord 1.5T', job: 'Spark Plugs',
+        socketTime: '0.8 – 1.2 hrs', baseHours: 1.0,
+        shopPriceMin: 240, shopPriceMax: 360, mobilePriceMin: 150, mobilePriceMax: 230,
+        partsMin: 45, partsMax: 85, difficulty: 'Easy',
+        tools: [
+          '10mm socket (ignition coil hold-down bolts)',
+          '14mm thin-wall magnetic spark plug socket (3/8" drive)',
+          '6" locking extension & 3/8" ratchet',
+          '3/8" torque wrench (13 ft-lbs for spark plugs)'
+        ],
+        tips: [
+          'Use a thin-wall 14mm socket so it does not wedge in the plug well.',
+          'Let the engine cool before removing plugs to protect aluminum threads.'
+        ],
+        loggedJobs: []
+      },
+      '2004-toyota-rav4-cv axle': {
+        id: '2004-toyota-rav4-cv axle',
+        year: '2004', make: 'Toyota', model: 'RAV4', job: 'CV Axle',
+        socketTime: '1.8 – 2.5 hrs', baseHours: 2.1,
+        shopPriceMin: 390, shopPriceMax: 560, mobilePriceMin: 260, mobilePriceMax: 380,
+        partsMin: 75, partsMax: 155, difficulty: 'Moderate–Hard',
+        tools: [
+          '30mm 12-point deep axle nut socket',
+          '21mm lug nut socket & 1/2" breaker bar',
+          '17mm & 19mm impact sockets',
+          '24" pry bar & penetrating oil'
+        ],
+        tips: [
+          'Axle nut requires a 30mm 12-point socket.',
+          'Soak passenger carrier bearing bolts before pulling.'
+        ],
+        loggedJobs: []
+      },
+      '2011-toyota-camry le-drive belt tensioner': {
+        id: '2011-toyota-camry le-drive belt tensioner',
+        year: '2011', make: 'Toyota', model: 'Camry LE', job: 'Drive Belt Tensioner',
+        socketTime: '1.2 – 1.8 hrs', baseHours: 1.5,
+        shopPriceMin: 310, shopPriceMax: 440, mobilePriceMin: 210, mobilePriceMax: 300,
+        partsMin: 68, partsMax: 135, difficulty: 'Easy–Moderate',
+        tools: [
+          '14mm long box-end wrench',
+          '12mm & 14mm sockets',
+          '17mm deep socket',
+          'Floor jack + wood block'
+        ],
+        tips: [
+          'Support the pan with a wood block before loosening mount hardware.',
+          'Inspect the belt while tension is off.'
+        ],
+        loggedJobs: []
+      },
+      '2010-honda-civic-front brakes & rotors': {
+        id: '2010-honda-civic-front brakes & rotors',
+        year: '2010', make: 'Honda', model: 'Civic', job: 'Front Brakes & Rotors',
+        socketTime: '1.0 – 1.4 hrs', baseHours: 1.2,
+        shopPriceMin: 320, shopPriceMax: 460, mobilePriceMin: 210, mobilePriceMax: 310,
+        partsMin: 85, partsMax: 165, difficulty: 'Easy',
+        tools: [
+          '19mm lug socket & 1/2" breaker bar',
+          '12mm slide pin socket & 17mm bracket socket',
+          'Hand impact driver (#3 Phillips)',
+          'Caliper compressor & silicone grease'
+        ],
+        tips: [
+          'Use a hand impact driver on rotor screws so they do not strip.',
+          'Clean and re-grease both slide pins.'
+        ],
+        loggedJobs: []
+      }
+    };
+
+    const normKey = (y, mk, md, j) =>
+      [y, mk, md, j].map(s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')).join('-');
+
+    function makeDynamic(year, make, model, job) {
+      const key = normKey(year, make, model, job);
+      if (KNOWLEDGE_BASE[key]) return JSON.parse(JSON.stringify(KNOWLEDGE_BASE[key]));
+      return {
+        id: key, year, make, model, job,
+        socketTime: '1.2 – 1.8 hrs', baseHours: 1.5,
+        shopPriceMin: 290, shopPriceMax: 470, mobilePriceMin: 185, mobilePriceMax: 310,
+        partsMin: 80, partsMax: 170, difficulty: 'Moderate',
+        tools: ['Metric socket set (3/8" & 1/2")', 'Breaker bar & extensions', 'Torque wrench'],
+        tips: ['Verify factory torque specs before final assembly.', 'Log real-world hours to tune future quotes.'],
+        loggedJobs: []
+      };
+    }
+
+    let state = {
+      tab: 'lookup',
+      form: { year: '2018', make: 'Honda', model: 'Accord 1.5T', job: 'Spark Plugs' },
+      filter: '',
+      modalOpen: false,
+      logTime: '1.5',
+      logPrice: '200',
+      logTip: '',
+      saved: (() => {
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
+          if (Array.isArray(raw) && raw.length) return raw;
+        } catch {}
+        return [KNOWLEDGE_BASE['2018-honda-accord 1.5t-spark plugs']];
+      })(),
+      current: KNOWLEDGE_BASE['2018-honda-accord 1.5t-spark plugs']
+    };
+
+    function persist() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.saved)); } catch {}
+    }
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function render() {
+      const e = state.current;
+      const isSaved = state.saved.some(x => x.id === e.id);
+      const filtered = state.saved.filter(x =>
+        `${x.year} ${x.make} ${x.model} ${x.job}`.toLowerCase().includes(state.filter.toLowerCase())
+      );
+
+      document.getElementById('app').innerHTML = `
+        <header class="flex items-center justify-between border-b border-[#d4a359]/25 pb-4">
+          <div>
+            <h1 class="text-2xl font-black tracking-tight">SOCKET<span class="text-[#d4a359]">TIME</span></h1>
+            <p class="text-xs text-[#a39e93] uppercase tracking-wider">Mechanic Estimate Guide</p>
+          </div>
+          <div class="flex gap-2 bg-[#1b1a17] p-1 rounded-xl border border-[#d4a359]/25">
+            <button onclick="setTab('lookup')" class="px-3 py-1.5 rounded-lg text-sm font-semibold ${state.tab==='lookup'?'bg-[#d4a359] text-[#121210]':'text-[#a39e93]'}">Lookup</button>
+            <button onclick="setTab('saved')" class="px-3 py-1.5 rounded-lg text-sm font-semibold ${state.tab==='saved'?'bg-[#d4a359] text-[#121210]':'text-[#a39e93]'}">Saved (${state.saved.length})</button>
+          </div>
+        </header>
+
+        ${state.tab === 'lookup' ? `
+          <section class="bg-[#1b1a17] border border-[#d4a359]/25 rounded-2xl p-5 space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input id="fYear" value="${escapeHtml(state.form.year)}" placeholder="Year" class="bg-[#121210] border border-[#d4a359]/25 rounded-xl px-3 py-2.5 text-sm" />
+              <input id="fMake" value="${escapeHtml(state.form.make)}" placeholder="Make" class="bg-[#121210] border border-[#d4a359]/25 rounded-xl px-3 py-2.5 text-sm" />
+              <input id="fModel" value="${escapeHtml(state.form.model)}" placeholder="Model" class="bg-[#121210] border border-[#d4a359]/25 rounded-xl px-3 py-2.5 text-sm" />
+              <input id="fJob" value="${escapeHtml(state.form.job)}" placeholder="Job" class="bg-[#121210] border border-[#d4a359]/25 rounded-xl px-3 py-2.5 text-sm" />
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-2">
+                ${QUICK_EXAMPLES.map((q, i) => `<button onclick="quick(${i})" class="text-xs px-3 py-1.5 rounded-lg bg-[#121210] border border-[#d4a359]/25 hover:border-[#d4a359]">${escapeHtml(q.year)} ${escapeHtml(q.make)} · ${escapeHtml(q.job)}</button>`).join('')}
+              </div>
+              <button onclick="lookup()" class="px-5 py-2.5 rounded-xl bg-[#d4a359] text-[#121210] font-bold text-sm">Get Estimate</button>
+            </div>
+          </section>
+
+          <section class="bg-[#1b1a17] border border-[#d4a359]/25 rounded-2xl overflow-hidden">
+            <div class="p-5 bg-[#161512] border-b border-[#d4a359]/15 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-xs text-[#d4a359] font-semibold uppercase">${escapeHtml(e.year)} ${escapeHtml(e.make)} ${escapeHtml(e.model)} · ${escapeHtml(e.difficulty)}</div>
+                <h2 class="text-2xl font-bold">${escapeHtml(e.job)}</h2>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="openModal()" class="px-3.5 py-2 rounded-xl bg-[#121210] border border-[#d4a359]/35 text-sm font-semibold">+ Log Real-World Job</button>
+                <button onclick="saveCurrent()" class="px-4 py-2 rounded-xl text-sm font-semibold ${isSaved?'bg-[#d4a359]/15 text-[#d4a359] border border-[#d4a359]/50':'bg-[#d4a359] text-[#121210]'}">${isSaved?'Saved':'Save Estimate'}</button>
+              </div>
+            </div>
+
+            <div class="p-5 space-y-5">
+              <div class="bg-[#121210] border border-[#d4a359]/45 rounded-xl p-5 flex items-center justify-between">
+                <span class="text-xs uppercase tracking-wider text-[#d4a359] font-semibold">Socket Time</span>
+                <span class="text-4xl font-bold">${escapeHtml(e.socketTime)}</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="bg-[#121210] border border-[#d4a359]/20 rounded-xl p-4"><div class="text-xs text-[#a39e93]">Local Shop</div><div class="text-xl font-bold mt-1">$${e.shopPriceMin} – $${e.shopPriceMax}</div></div>
+                <div class="bg-[#121210] border border-[#d4a359]/60 rounded-xl p-4"><div class="text-xs text-[#d4a359] font-semibold">Mobile Mechanic</div><div class="text-xl font-bold mt-1">$${e.mobilePriceMin} – $${e.mobilePriceMax}</div></div>
+                <div class="bg-[#121210] border border-[#d4a359]/20 rounded-xl p-4"><div class="text-xs text-[#a39e93]">DIY / Parts Only</div><div class="text-xl font-bold mt-1">$${e.partsMin} – $${e.partsMax}</div></div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-[#121210] border border-[#d4a359]/20 rounded-xl p-4">
+                  <h3 class="text-xs uppercase tracking-wider text-[#d4a359] font-semibold mb-2">Recommended Tools & Socket Sizes</h3>
+                  <ul class="space-y-1.5 text-sm">${(e.tools||[]).map(t => `<li>• ${escapeHtml(t)}</li>`).join('')}</ul>
+                </div>
+                <div class="bg-[#121210] border border-[#d4a359]/20 rounded-xl p-4">
+                  <h3 class="text-xs uppercase tracking-wider text-[#d4a359] font-semibold mb-2">Mechanic Tips</h3>
+                  <ul class="space-y-1.5 text-sm text-[#a39e93]">${(e.tips||[]).map(t => `<li>• ${escapeHtml(t)}</li>`).join('')}</ul>
+                </div>
+              </div>
+            </div>
+          </section>
+        ` : `
+          <section class="bg-[#1b1a17] border border-[#d4a359]/25 rounded-2xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2 class="text-lg font-bold">Saved Estimates Library</h2>
+              <input oninput="state.filter=this.value;render()" value="${escapeHtml(state.filter)}" placeholder="Filter..." class="bg-[#121210] border border-[#d4a359]/25 rounded-xl px-3 py-2 text-sm" />
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              ${filtered.map(item => `
+                <div class="bg-[#121210] border border-[#d4a359]/20 rounded-xl p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <div class="text-xs text-[#d4a359]">${escapeHtml(item.year)} ${escapeHtml(item.make)} ${escapeHtml(item.model)}</div>
+                    <div class="font-bold">${escapeHtml(item.job)}</div>
+                    <div class="text-xs text-[#a39e93] mt-1">${escapeHtml(item.socketTime)} · Mobile $${item.mobilePriceMin}–$${item.mobilePriceMax}</div>
+                  </div>
+                  <div class="flex gap-2">
+                    <button onclick="openItem('${item.id}')" class="px-3 py-1.5 rounded-lg bg-[#d4a359] text-[#121210] text-xs font-bold">Open</button>
+                    <button onclick="delItem('${item.id}')" class="px-2.5 py-1.5 rounded-lg border border-[#d4a359]/25 text-xs text-[#a39e93]">✕</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        `}
+
+        ${state.modalOpen ? `
+          <div class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+            <div class="bg-[#1b1a17] border border-[#d4a359]/45 rounded-2xl max-w-md w-full p-5 space-y-3">
+              <h3 class="text-lg font-bold">Log Real-World Job</h3>
+              <div class="grid grid-cols-2 gap-2">
+                <input id="mTime" type="number" step="0.1" value="${escapeHtml(state.logTime)}" placeholder="Hours" class="bg-[#121210] border border-[#d4a359]/25 rounded-xl px-3 py-2 text-sm" />
+                <input id="mPrice" type="number" value="${escapeHtml(state.logPrice)}" placeholder="Price ($)" class="bg-[#121210] border border-[#d4a359]/25 rounded-xl px-3 py-2 text-sm" />
+              </div>
+              <input id="mTip" value="${escapeHtml(state.logTip)}" placeholder="Quick tip (optional)" class="w-full bg-[#121210] border border-[#d4a359]/25 rounded-xl px-3 py-2 text-sm" />
+              <div class="flex justify-end gap-2 pt-2">
+                <button onclick="state.modalOpen=false;render()" class="px-4 py-2 text-sm text-[#a39e93]">Cancel</button>
+                <button onclick="saveLog()" class="px-4 py-2 rounded-xl bg-[#d4a359] text-[#121210] text-sm font-bold">Save & Update</button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    window.setTab = t => { state.tab = t; render(); };
+    window.quick = i => {
+      const q = QUICK_EXAMPLES[i];
+      state.form = { ...q };
+      state.current = makeDynamic(q.year, q.make, q.model, q.job);
+      state.tab = 'lookup';
+      render();
+    };
+    window.lookup = () => {
+      state.form = {
+        year: document.getElementById('fYear').value.trim(),
+        make: document.getElementById('fMake').value.trim(),
+        model: document.getElementById('fModel').value.trim(),
+        job: document.getElementById('fJob').value.trim()
+      };
+      const found = state.saved.find(x => x.id === normKey(state.form.year, state.form.make, state.form.model, state.form.job));
+      state.current = found ? JSON.parse(JSON.stringify(found)) : makeDynamic(state.form.year, state.form.make, state.form.model, state.form.job);
+      render();
+    };
+    window.saveCurrent = () => {
+      const idx = state.saved.findIndex(x => x.id === state.current.id);
+      if (idx >= 0) state.saved[idx] = state.current;
+      else state.saved.unshift(state.current);
+      persist();
+      render();
+    };
+    window.openItem = id => {
+      const found = state.saved.find(x => x.id === id);
+      if (found) { state.current = JSON.parse(JSON.stringify(found)); state.tab = 'lookup'; render(); }
+    };
+    window.delItem = id => { state.saved = state.saved.filter(x => x.id !== id); persist(); render(); };
+    window.openModal = () => { state.logTime = String(state.current.baseHours || 1.5); state.logPrice = String(state.current.mobilePriceMin || 200); state.logTip = ''; state.modalOpen = true; render(); };
+    window.saveLog = () => {
+      const t = parseFloat(document.getElementById('mTime').value) || state.current.baseHours;
+      const p = parseFloat(document.getElementById('mPrice').value) || state.current.mobilePriceMin;
+      const tip = document.getElementById('mTip').value.trim();
+      const avg = Number((((state.current.baseHours || t) + t) / 2).toFixed(1));
+      state.current.baseHours = avg;
+      state.current.socketTime = `${Math.max(0.3, (avg - 0.3)).toFixed(1)} – ${(avg + 0.3).toFixed(1)} hrs`;
+      state.current.mobilePriceMin = Math.min(state.current.mobilePriceMin, Math.round(p));
+      if (tip) state.current.tips.unshift(tip);
+      state.modalOpen = false;
+      window.saveCurrent();
+    };
+
+    render();
+  </script>
+</body>
+</html>
